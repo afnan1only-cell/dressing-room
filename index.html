@@ -515,6 +515,8 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#0b0b0c">
 </head>
 <body class="relative flex flex-col justify-between min-h-screen">
 
@@ -1706,5 +1708,10 @@
     renderCategoryList();
     connect();
   </script>
+<div id="offline" style="display:none;position:fixed;inset:0;z-index:999;background:#0b0b0c;color:#fff;align-items:center;justify-content:center;text-align:center;padding:24px">Internet সংযোগ নেই। চালু করলে আবার ঢুকতে পারবেন।</div>
+<script>
+  const net = () => document.getElementById('offline').style.display = navigator.onLine ? 'none' : 'flex';
+  addEventListener('online', net); addEventListener('offline', net); net();
+</script>
 </body>
 </html>
