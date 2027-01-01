@@ -650,6 +650,12 @@
     <p id="gateMsg">অপেক্ষা করুন…</p>
     <button id="loginBtn" style="padding:12px 22px;border-radius:10px;background:#fff;color:#000;font-weight:700">Google দিয়ে Sign in</button>
   </div>
+  <button id="actBtn" hidden class="font-bn" style="position:fixed;right:10px;top:100px;z-index:40;padding:10px 14px;border-radius:12px;background:#111;color:#fff;border:1px solid #888">🔔 Extra<span id="actCount" hidden style="position:absolute;top:-8px;right:-6px;min-width:22px;height:22px;line-height:22px;border-radius:11px;background:#ef4444;font-size:12px;font-weight:700"></span></button>
+  <div id="actBox" hidden class="font-bn" style="position:fixed;inset:0;z-index:80;background:#0b0b0c;color:#fff;overflow-y:auto;padding:16px">
+    <button id="actClose" style="float:right;font-size:26px;padding:0 10px">×</button>
+    <h2 style="font-size:22px;font-weight:700">নতুন কী যোগ হলো</h2>
+    <div id="actList"></div>
+  </div>
   <!-- Confirmation Toast -->
   <div id="toast" class="toast font-bn px-5 py-2.5 rounded-lg bg-white text-black font-semibold text-sm shadow-[0_0_24px_rgba(255,255,255,0.65)] flex items-center gap-2">
     <svg class="w-5 h-5 text-emerald-600" viewBox="0 0 24 24" fill="currentColor">
@@ -1251,6 +1257,7 @@
         .catch((e) => { msg.textContent = 'Sign in হয়নি: ' + e.code; });
       auth.onAuthStateChanged((user) => {
         if (stop) stop();
+        actBtn.hidden = true; actBox.hidden = true;
         store = {};
         gate.style.display = 'flex';
         btn.hidden = !!user;
@@ -1265,12 +1272,56 @@
           document.getElementById('usageInfo').textContent = `Storage (আনুমানিক): ${(bytes / 1048576).toFixed(1)} / 1024 MB · ছবি: ${snap.size}`;
           gate.style.display = 'none';
           refresh();
+          setActivity(snap.docs.map(d => d.data()), user.email);
         }, (e) => {
           msg.textContent = e.code === 'permission-denied' ? user.email + ' এর অনুমতি নেই।' : 'ছবি আনা যায়নি: ' + e.code;
           btn.hidden = false;
         });
       });
     }
+
+    // কে কয়টা ছবি যোগ করল + নতুন ছবির সংখ্যা
+    const PEOPLE = { 'ffmoderator2018@gmail.com': 'Afnan', 'rajthe1only@gmail.com': 'Raj' };
+    const actBtn = document.getElementById('actBtn'), actBox = document.getElementById('actBox'), actList = document.getElementById('actList');
+    let all = [], me = '';
+    const seenKey = () => 'seen:' + me;
+    const seen = () => { try { return +localStorage.getItem(seenKey()) || 0; } catch (e) { return 0; } };
+    const unread = () => all.filter(x => x.by && x.by !== me && x.t > seen());
+    function badge() {
+      const n = unread().length, b = document.getElementById('actCount');
+      b.textContent = n; b.hidden = !n;
+    }
+    function setActivity(items, email) { all = items; me = email; actBtn.hidden = false; badge(); }
+    function showActivity() {
+      const names = {};
+      CATEGORIES.flatMap(c => c.subcategories || [c]).forEach(c => names[c.storageKey] = c.name || c.title || c.id);
+      const fresh = new Set(unread());
+      actList.innerHTML = '';
+      const add = (tag, text, css) => { const el = document.createElement(tag); el.textContent = text; el.style.cssText = css || ''; actList.appendChild(el); return el; };
+      Object.entries(PEOPLE).forEach(([email, who]) => {
+        const mine = all.filter(x => x.by === email).sort((a, b) => b.t - a.t);
+        const n = mine.filter(x => fresh.has(x)).length;
+        add('h3', `${who}: ${mine.length}টি ছবি${n ? ` · নতুন ${n}টি` : ''}`, 'font-size:18px;font-weight:700;margin:16px 0 6px');
+        const groups = {};
+        mine.forEach(x => (groups[x.slot] = groups[x.slot] || []).push(x));
+        Object.entries(groups).forEach(([slot, list]) => {
+          const k = list.filter(x => fresh.has(x)).length;
+          add('p', `${names[slot] || slot}: ${list.length}টি${k ? ` (নতুন ${k})` : ''}`, 'margin:8px 0 4px');
+          const row = add('div', '', 'display:flex;gap:6px;overflow-x:auto');
+          list.forEach(x => {
+            const img = document.createElement('img');
+            img.src = x.dataUrl; img.loading = 'lazy';
+            img.style.cssText = 'width:64px;height:64px;object-fit:cover;border-radius:8px;flex:none;border:2px solid ' + (fresh.has(x) ? '#ef4444' : '#444');
+            row.appendChild(img);
+          });
+        });
+      });
+      actBox.hidden = false;
+      try { localStorage.setItem(seenKey(), Math.max(Date.now(), ...all.map(x => x.t))); } catch (e) {}
+      badge();
+    }
+    actBtn.onclick = showActivity;
+    document.getElementById('actClose').onclick = () => actBox.hidden = true;
 
     function removeItem(item) {
       db.collection('items').doc(item.id).delete()
@@ -1584,7 +1635,7 @@
       let done = 0;
       for (const a of added) {
         try {
-          await db.collection('items').add({ slot: target.storageKey, dataUrl: a.dataUrl, name: a.name, t: Date.now() });
+          await db.collection('items').add({ slot: target.storageKey, dataUrl: a.dataUrl, name: a.name, t: Date.now(), by: auth.currentUser.email });
           done++;
         } catch (err) { showToast('Upload হয়নি: ' + err.code); }
       }
