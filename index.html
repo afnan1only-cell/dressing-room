@@ -662,6 +662,10 @@
     <div id="sharePics" style="display:flex;gap:8px;overflow-x:auto;margin-bottom:12px"></div>
     <div id="shareList" style="display:grid;grid-template-columns:1fr 1fr;gap:8px"></div>
   </div>
+  <div id="zoomBox" class="font-bn" style="display:none;position:fixed;inset:0;z-index:75;background:#000;flex-direction:column;padding:12px;gap:12px">
+    <div><button id="zoomBack" style="padding:8px 18px;border-radius:10px;border:1px solid #888;color:#fff;font-weight:700">← Back</button></div>
+    <img id="zoomImg" alt="" style="flex:1;min-height:0;width:100%;object-fit:contain">
+  </div>
   <!-- Confirmation Toast -->
   <div id="toast" class="toast font-bn px-5 py-2.5 rounded-lg bg-white text-black font-semibold text-sm shadow-[0_0_24px_rgba(255,255,255,0.65)] flex items-center gap-2">
     <svg class="w-5 h-5 text-emerald-600" viewBox="0 0 24 24" fill="currentColor">
@@ -1378,6 +1382,16 @@
       } catch (e) { msg.textContent = 'ছবি আনা গেল না। × চেপে বন্ধ করে আবার Share করুন।'; }
     }
 
+    // পুরো ছবি বড় করে দেখা
+    const zoomBox = document.getElementById('zoomBox'), zoomImg = document.getElementById('zoomImg');
+    function openZoom(item) {
+      zoomImg.src = item.dataUrl;
+      zoomBox.style.display = 'flex';
+      history.pushState({ zoom: 1 }, '');
+    }
+    addEventListener('popstate', () => zoomBox.style.display = 'none');
+    document.getElementById('zoomBack').onclick = () => history.back();
+
     function removeItem(item) {
       db.collection('items').doc(item.id).delete()
         .then(() => showToast('ছবিটি মুছে ফেলা হয়েছে'))
@@ -1590,6 +1604,13 @@
         dl.title = 'Download';
         dl.addEventListener('click', (e) => { e.stopPropagation(); downloadItem(item); });
         card.appendChild(dl);
+
+        const zm = document.createElement('button');
+        zm.className = 'dl-btn absolute bottom-1.5 right-1.5 w-7 h-7 rounded-full bg-black/80 text-white border border-white/40 text-sm z-10';
+        zm.textContent = '⛶';
+        zm.title = 'বড় করে দেখুন';
+        zm.addEventListener('click', (e) => { e.stopPropagation(); openZoom(item); });
+        card.appendChild(zm);
 
         // Select item on click
         card.addEventListener('click', (e) => {
