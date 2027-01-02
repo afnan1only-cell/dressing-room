@@ -656,6 +656,12 @@
     <h2 style="font-size:22px;font-weight:700">নতুন কী যোগ হলো</h2>
     <div id="actList"></div>
   </div>
+  <div id="shareBox" hidden class="font-bn" style="position:fixed;inset:0;z-index:85;background:#0b0b0c;color:#fff;overflow-y:auto;padding:16px">
+    <button id="shareClose" style="float:right;font-size:26px;padding:0 10px">×</button>
+    <h2 id="shareMsg" style="font-size:20px;font-weight:700;margin-bottom:12px"></h2>
+    <div id="sharePics" style="display:flex;gap:8px;overflow-x:auto;margin-bottom:12px"></div>
+    <div id="shareList" style="display:grid;grid-template-columns:1fr 1fr;gap:8px"></div>
+  </div>
   <!-- Confirmation Toast -->
   <div id="toast" class="toast font-bn px-5 py-2.5 rounded-lg bg-white text-black font-semibold text-sm shadow-[0_0_24px_rgba(255,255,255,0.65)] flex items-center gap-2">
     <svg class="w-5 h-5 text-emerald-600" viewBox="0 0 24 24" fill="currentColor">
@@ -1273,6 +1279,7 @@
           gate.style.display = 'none';
           refresh();
           setActivity(snap.docs.map(d => d.data()), user.email);
+          handleShared();
         }, (e) => {
           msg.textContent = e.code === 'permission-denied' ? user.email + ' এর অনুমতি নেই।' : 'ছবি আনা যায়নি: ' + e.code;
           btn.hidden = false;
@@ -1322,6 +1329,54 @@
     }
     actBtn.onclick = showActivity;
     document.getElementById('actClose').onclick = () => actBox.hidden = true;
+
+    // অন্য app থেকে Share করা ছবি
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+    let sharedBusy = false;
+    async function handleShared() {
+      if (sharedBusy || !('caches' in window)) return;
+      sharedBusy = true;
+      const c = await caches.open('shared');
+      const keys = await c.keys();
+      if (!keys.length) { sharedBusy = false; return; }
+      const box = document.getElementById('shareBox'), msg = document.getElementById('shareMsg'), list = document.getElementById('shareList'), pics = document.getElementById('sharePics');
+      const done = async () => { for (const k of await c.keys()) await c.delete(k); box.hidden = true; sharedBusy = false; };
+      document.getElementById('shareClose').onclick = done;
+      box.hidden = false; list.innerHTML = ''; pics.innerHTML = ''; msg.textContent = 'ছবি আনা হচ্ছে…';
+      try {
+        const blobs = [];
+        let text = '';
+        for (const k of keys) {
+          const r = await c.match(k);
+          if (k.url.endsWith('/text')) text = await r.text(); else blobs.push(await r.blob());
+        }
+        if (!blobs.length) {
+          const link = (text.match(/https:\/\/(pin\.it|([a-z]+\.)?pinterest\.com)\/[^\s]+/) || [])[0];
+          if (!link) throw new Error('no link');
+          const r = await fetch('https://pin.ffmoderator2018.workers.dev/?url=' + encodeURIComponent(link));
+          if (!r.ok) throw new Error('no image');
+          blobs.push(await r.blob());
+        }
+        const ready = (await Promise.all(blobs.map((b, i) => shrinkImage(new File([b], 'shared-' + (i + 1) + '.jpg', { type: b.type || 'image/jpeg' }))))).filter(Boolean);
+        if (!ready.length) throw new Error('bad image');
+        ready.forEach(a => { const img = document.createElement('img'); img.src = a.dataUrl; img.style.cssText = 'max-height:180px;border-radius:10px'; pics.appendChild(img); });
+        msg.textContent = 'কোন list-এ যোগ করবেন?';
+        CATEGORIES.flatMap(x => x.subcategories || [x]).forEach(slot => {
+          const btn = document.createElement('button');
+          btn.textContent = slot.name || slot.title || slot.id;
+          btn.style.cssText = 'padding:14px;border-radius:10px;border:1px solid #777;background:#161616;color:#fff;font-weight:700';
+          btn.onclick = async () => {
+            list.style.pointerEvents = 'none'; msg.textContent = 'Upload হচ্ছে…';
+            try {
+              for (const a of ready) await db.collection('items').add({ slot: slot.storageKey, dataUrl: a.dataUrl, name: a.name, t: Date.now(), by: auth.currentUser.email });
+              await done(); showToast(btn.textContent + ' list-এ যোগ হয়েছে!');
+            } catch (e) { msg.textContent = 'Upload হয়নি। আবার চেষ্টা করুন।'; }
+            list.style.pointerEvents = '';
+          };
+          list.appendChild(btn);
+        });
+      } catch (e) { msg.textContent = 'ছবি আনা গেল না। × চেপে বন্ধ করে আবার Share করুন।'; }
+    }
 
     function removeItem(item) {
       db.collection('items').doc(item.id).delete()
